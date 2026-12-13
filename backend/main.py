@@ -12,11 +12,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from ultralytics import YOLO
 from huggingface_hub import hf_hub_download
 
+#authentication route import
 from auth.authroute import router as authrouter 
+
+#client and admin route import
 from routes.clientroute import router as clientrouter
 from routes.adminroute import router as adminrouter
+
+#vision pipeline function imports
 from vision.occlusion import AdaptiveOcclusionDetector
 from vision.recorder import ContinuousRecorder, IncidentRecorder
+from vision.poseanalyzer import PoseThreatAnalyzer
 
 import config
 
@@ -136,6 +142,7 @@ def inferenceworkerthread():
 
     occlusiondetector=AdaptiveOcclusionDetector()
     incidentrecorder=IncidentRecorder(dispatchalert)
+    poseanalyzer=PoseThreatAnalyzer()
     occlusioncounter=0
     
     while True:
@@ -163,12 +170,12 @@ def inferenceworkerthread():
         if poseresults[0].keypoints is not None and len(poseresults[0].keypoints.data)>0:
             personboxes=poseresults[0].boxes.xyxy.cpu().numpy().astype(int)
             for idx,personkpts in enumerate(poseresults[0].keypoints.data):
-                # Scale crop radius dynamically from person height (clamped between 90px and 220px)
+                #Scale crop radius dynamically from person height (clamped between 90px and 220px)
                 px1,py1,px2,py2=personboxes[idx]
                 pheight=py2-py1
                 halfbox=max(90, min(220, int(pheight*0.24)))
 
-                # (elbow_idx, wrist_idx): (7,9)=Left Arm, (8,10)=Right Arm
+                #(elbow_idx, wrist_idx): (7,9)=Left Arm, (8,10)=Right Arm
                 for elbowidx,wristidx in [(7,9),(8,10)]:
                     wx,wy,wconf=personkpts[wristidx].cpu().numpy()
                     if wconf<0.45:
@@ -176,7 +183,7 @@ def inferenceworkerthread():
 
                     ex,ey,econf=personkpts[elbowidx].cpu().numpy()
 
-                    # Shift crop center forward from wrist along forearm vector toward held object
+                    #Shift crop center forward from wrist along forearm vector toward held object
                     if econf>=0.45:
                         cx=int(wx+0.35*(wx-ex))
                         cy=int(wy+0.35*(wy-ey))
@@ -203,7 +210,7 @@ def inferenceworkerthread():
                         tx1,ty1,tx2,ty2=tbox.xyxy[0].cpu().numpy().astype(int)
                         boxarea=(tx2-tx1)*(ty2-ty1)
 
-                        # Reject oversized false positives that span most of the torso/body
+                        #Reject oversized false positives that span most of the torso/body
                         if croparea>0 and (boxarea/croparea)>0.65:
                             continue
 
@@ -221,10 +228,28 @@ def inferenceworkerthread():
                         cv2.rectangle(labelledframe, (fullx1,fully1), (fullx2,fully2), (0,0,255), 2)
                         cv2.putText(labelledframe, f"{classname} {confidence:.2f}",
                                     (fullx1, max(20, fully1-8)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,0,255), 2)
+                                    
+
+            hasposealert,posealerts,debuginfo=poseanalyzer.update(personboxes, poseresults[0].keypoints.data)
+
+            # Live calibration HUD (remove or comment out once thresholds feel right)
+            for dx1,dy2,spd,ang,fstrk,rstrk in debuginfo:
+                cv2.putText(labelledframe, f"SPD:{spd:.2f} ANG:{int(ang)} F:{fstrk} R:{rstrk}",
+                            (dx1, min(frameheight-10, dy2-10)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0,255,255), 2)
+
+            if hasposealert:
+                hasthreat=True
+                for ax1,ay1,ax2,ay2,reason,speed in posealerts:
+                    print(f"[CIPHER POSE ALERT] {reason} | normspeed: {speed:.2f}")
+                    cv2.rectangle(labelledframe, (ax1,ay1), (ax2,ay2), (0,140,255), 2)
+                    cv2.putText(labelledframe, f"POSE: {reason}",
+                                (ax1, max(20, ay1-10)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,140,255), 2)
+        else:
+            poseanalyzer.prevtracks=[]
                 
         incidentrecorder.update(labelledframe, hasthreat)
 
-        # Compress and push to WebSocket stream
+        #Compress and push to WebSocket stream
         _,buffer=cv2.imencode('.jpg', labelledframe)
         currentframebytes=buffer.tobytes()
 
