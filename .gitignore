@@ -1,9 +1,14 @@
 firebasekey.json
+
 .env
 .venv/
 venv/
 __pycache__
+.vscode
+
 yolov8s.pt
+yolov8n.pt
+yolov8n-pose.pt
+
 *.mp4
 .mp4
-.vscode
