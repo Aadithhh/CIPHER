@@ -11,8 +11,8 @@ nvrsegmentduration=120
 
 # YOLO Detection
 yolomodel="yolov8s.pt"
-targetclass=67
-confidence=0.60
+targetclass=[43,76,67]
+confidence=0.70
 requiredhits=2
 
 # Occlusion Detection
