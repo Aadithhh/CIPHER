@@ -32,6 +32,7 @@ class ContinuousRecorder:
         self.outputdirectory=config.recordingsdir
         self.segmentduration=config.nvrsegmentduration
         self.fps=config.targetfps
+        self.framesize=None
         self.writer=None
         self.currentsegemntstart=0.0
         os.makedirs(self.outputdirectory, exist_ok=True)
@@ -63,6 +64,7 @@ class ContinuousRecorder:
             self.writer=None
 
         height,width,_=frame.shape               #set video height and width same as labelled video height and width
+        self.framesize=(width,height)
         timestamp=datetime.datetime.now().strftime("%Y%m%d_%H%M%S")         #set timestamp in the video recording
         archivepath=os.path.join(self.outputdirectory, f"archive_{timestamp}.mp4")
 
