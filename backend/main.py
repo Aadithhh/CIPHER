@@ -5,6 +5,7 @@ import time
 import queue
 import os
 import gc
+import torch
 from fastapi.responses import FileResponse
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -40,10 +41,19 @@ currentframebytes=None
 maineventloop=None
 rawframequeue=queue.Queue(maxsize=1)
 
+# Select GTX 1650 (CUDA device 0) if available
+device=0 if torch.cuda.is_available() else "cpu"
+
 '''modelpath=hf_hub_download(repo_id="Subh775/Threat-Detection-YOLOv8n", filename="weights/best.pt")
 model=YOLO(modelpath)    #initializing model'''
 
-model=YOLO("yolov8s.pt")
+posemodel=YOLO("yolov8n-pose.pt")
+
+threatmodelpath=hf_hub_download(repo_id="Subh775/Threat-Detection-YOLOv8n", filename="weights/best.pt")
+threatmodel=YOLO(threatmodelpath)
+#threatmodel=YOLO("yolov8s.pt")
+
+print(f"[CIPHER] Both models loaded on {'GPU (0)' if device==0 else 'CPU'}")
 
 class ConnectionManager:
     def __init__(self):
@@ -135,7 +145,7 @@ def inferenceworkerthread():
             continue
 
         isoccluded,contrastratio,sharpnessratio=occlusiondetector.update(frame)
-
+        
         if occlusiondetector.iscalibrated:
             if isoccluded:
                 occlusioncounter=occlusioncounter+1
@@ -143,7 +153,82 @@ def inferenceworkerthread():
             else:
                 occlusioncounter=0
 
-        #YOLO Proccessing here
+
+        labelledframe=frame.copy()
+        frameheight,framewidth,_=frame.shape
+        hasthreat=False
+
+        poseresults=posemodel(frame, conf=0.45, device=device, imgsz=640, verbose=False)      #classes=[0] targets persons only, verbose=False suppresses thinking logs
+
+        if poseresults[0].keypoints is not None and len(poseresults[0].keypoints.data)>0:
+            personboxes=poseresults[0].boxes.xyxy.cpu().numpy().astype(int)
+            for idx,personkpts in enumerate(poseresults[0].keypoints.data):
+                # Scale crop radius dynamically from person height (clamped between 90px and 220px)
+                px1,py1,px2,py2=personboxes[idx]
+                pheight=py2-py1
+                halfbox=max(90, min(220, int(pheight*0.24)))
+
+                # (elbow_idx, wrist_idx): (7,9)=Left Arm, (8,10)=Right Arm
+                for elbowidx,wristidx in [(7,9),(8,10)]:
+                    wx,wy,wconf=personkpts[wristidx].cpu().numpy()
+                    if wconf<0.45:
+                        continue
+
+                    ex,ey,econf=personkpts[elbowidx].cpu().numpy()
+
+                    # Shift crop center forward from wrist along forearm vector toward held object
+                    if econf>=0.45:
+                        cx=int(wx+0.35*(wx-ex))
+                        cy=int(wy+0.35*(wy-ey))
+                    else:
+                        cx,cy=int(wx),int(wy)
+
+                    cropx1=max(0,cx-halfbox)
+                    cropy1=max(0,cy-halfbox)
+                    cropx2=min(framewidth,cx+halfbox)
+                    cropy2=min(frameheight,cy+halfbox)
+
+                    handcrop=frame[cropy1:cropy2,cropx1:cropx2]
+                    if handcrop.size==0:
+                        continue
+
+                    croparea=(cropx2-cropx1)*(cropy2-cropy1)
+                    cv2.rectangle(labelledframe, (cropx1,cropy1), (cropx2,cropy2), (255,180,0), 2)
+
+                    #run the threat analysis model on the cropped part
+                    threatresults=threatmodel(handcrop, classes=None, conf=config.confidence, device=device, imgsz=640, verbose=False)      #classes=[0] targets persons only, verbose=False suppresses thinking logs
+                    threatboxes=threatresults[0].boxes
+
+                    for tbox in threatboxes:
+                        tx1,ty1,tx2,ty2=tbox.xyxy[0].cpu().numpy().astype(int)
+                        boxarea=(tx2-tx1)*(ty2-ty1)
+
+                        # Reject oversized false positives that span most of the torso/body
+                        if croparea>0 and (boxarea/croparea)>0.65:
+                            continue
+
+                        hasthreat=True
+                        classid=int(tbox.cls[0])
+                        confidence=float(tbox.conf[0])
+                        classname=threatmodel.names[classid]
+
+                        fullx1=tx1+cropx1
+                        fully1=ty1+cropy1
+                        fullx2=tx2+cropx1
+                        fully2=ty2+cropy1
+
+                        print(f"[CIPHER ALERT] {classname} ({classid}) inside person ROI | conf: {confidence:.2f}")
+                        cv2.rectangle(labelledframe, (fullx1,fully1), (fullx2,fully2), (0,0,255), 2)
+                        cv2.putText(labelledframe, f"{classname} {confidence:.2f}",
+                                    (fullx1, max(20, fully1-8)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,0,255), 2)
+                
+        incidentrecorder.update(labelledframe, hasthreat)
+
+        # Compress and push to WebSocket stream
+        _,buffer=cv2.imencode('.jpg', labelledframe)
+        currentframebytes=buffer.tobytes()
+
+        '''#YOLO Proccessing here
         result=model(frame, classes=config.targetclass, conf=config.confidence, imgsz=640, verbose=False)      #classes=[0] targets persons only, verbose=False suppresses thinking logs
         labelledframe=result[0].plot()
 
@@ -156,10 +241,9 @@ def inferenceworkerthread():
 
         hasthreat=len(boxes)>0
         incidentrecorder.update(labelledframe, hasthreat)
-
         #compressing video frames to JPEG Images
         _,buffer=cv2.imencode('.jpg',labelledframe)
-        currentframebytes=buffer.tobytes()
+        currentframebytes=buffer.tobytes()'''
 
 
 @app.on_event("startup")
