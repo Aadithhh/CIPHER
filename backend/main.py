@@ -203,7 +203,7 @@ def inferenceworkerthread():
                     cv2.rectangle(labelledframe, (cropx1,cropy1), (cropx2,cropy2), (255,180,0), 2)
 
                     #run the threat analysis model on the cropped part
-                    threatresults=threatmodel(handcrop, classes=None, conf=config.confidence, device=device, imgsz=640, verbose=False)      #classes=[0] targets persons only, verbose=False suppresses thinking logs
+                    threatresults=threatmodel(handcrop, classes=None, conf=config.confidence, device=device, imgsz=320, verbose=False)      #classes=[0] targets persons only, verbose=False suppresses thinking logs
                     threatboxes=threatresults[0].boxes
 
                     for tbox in threatboxes:
@@ -230,19 +230,13 @@ def inferenceworkerthread():
                                     (fullx1, max(20, fully1-8)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,0,255), 2)
                                     
 
-            hasposealert,posealerts,debuginfo=poseanalyzer.update(personboxes, poseresults[0].keypoints.data)
-
-            # Live calibration HUD (remove or comment out once thresholds feel right)
-            for dx1,dy2,spd,ang,fstrk,rstrk in debuginfo:
-                cv2.putText(labelledframe, f"SPD:{spd:.2f} ANG:{int(ang)} F:{fstrk} R:{rstrk}",
-                            (dx1, min(frameheight-10, dy2-10)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0,255,255), 2)
-
+            hasposealert,posealerts=poseanalyzer.update(personboxes, poseresults[0].keypoints.data)
             if hasposealert:
                 hasthreat=True
-                for ax1,ay1,ax2,ay2,reason,speed in posealerts:
-                    print(f"[CIPHER POSE ALERT] {reason} | normspeed: {speed:.2f}")
+                for ax1,ay1,ax2,ay2,reason,prob in posealerts:
+                    print(f"[CIPHER POSE ALERT] {reason} | prob: {prob:.2f}")
                     cv2.rectangle(labelledframe, (ax1,ay1), (ax2,ay2), (0,140,255), 2)
-                    cv2.putText(labelledframe, f"POSE: {reason}",
+                    cv2.putText(labelledframe, f"{reason} {prob:.2f}",
                                 (ax1, max(20, ay1-10)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,140,255), 2)
         else:
             poseanalyzer.prevtracks=[]
