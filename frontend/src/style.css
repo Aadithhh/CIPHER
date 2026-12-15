@@ -1,0 +1,35 @@
+
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  min-width: 320px;
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  overflow-x: hidden;
+}
+
+body {
+  min-height: 100vh;
+  background: #f4f0e6;
+}
+
+#app {
+  min-height: 100vh;
+  max-width: none;
+  width: 100%;
+  border: none;
+  text-align: left;
+  display: block;
+}
