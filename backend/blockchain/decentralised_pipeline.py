@@ -26,11 +26,18 @@ def process_and_anchor_evidence(file_path: str):
         # Step 1: Decentralized Storage
         cid = ipfs.upload_to_ipfs(file_path)
         
-        # Step 2: Blockchain Anchoring
-        ledger.send_to_blockchain(cid)
+        # Step 2: Blockchain Anchoring (capture the returned receipt dict)
+        tx_details = ledger.send_to_blockchain(cid)
         
         print(f"[Project CIPHER] Protocol Complete. Evidence secured on-chain.")
-        return cid
+        return {
+            "status": "SUCCESS",
+            "file_name": os.path.basename(file_path),
+            "cid": cid,
+            "ipfs_gateway_url": f"https://gateway.pinata.cloud/ipfs/{cid}",
+            "public_ipfs_url": f"https://ipfs.io/ipfs/{cid}",
+            "blockchain": tx_details
+        }
         
     except Exception as e:
         print(f"[Project CIPHER] Pipeline Failed: {e}")
