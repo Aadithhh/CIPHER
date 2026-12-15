@@ -1,147 +1,111 @@
-import os
 import math
-from pathlib import Path
-from collections import deque
+import cv2
 import numpy as np
-import torch
-import torch.nn as nn
-
-seqlength=16
-basedir=Path(__file__).resolve().parents[1]
-defaultmodelpath=basedir/"models"/"posegru.pth"
-
-class PoseGRU(nn.Module):
-    def __init__(self, inputdimension=68, hiddendimension=64, numlayers=2):
-        super().__init__()
-        self.gru=nn.GRU(inputdimension, hiddendimension, numlayers, batch_first=True, dropout=0.2)
-        self.head=nn.Sequential(nn.Linear(hiddendimension, 32), nn.ReLU(), nn.Linear(32, 2))
-
-    def forward(self, x):
-        out,_=self.gru(x)
-        return self.head(out[:,-1,:])
 
 class PoseThreatAnalyzer:
-    def __init__(self, modelpath=defaultmodelpath, probthresh=0.88, requiredstreak=2, minwristmotion=0.06):
-        self.probthresh=probthresh
+    def __init__(self, requiredstreak=4, minpersonheight=160, minmotionenergy=10.5):
         self.requiredstreak=requiredstreak
-        self.minwristmotion=minwristmotion
-        self.prevtracks=[]
-        self.device=torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-        self.model=None
+        self.minpersonheight=minpersonheight
+        self.minmotionenergy=minmotionenergy
+        self.prevgray=None
+        self.prevboxes=[]
+        self.clashstreak=0
+        print("[CIPHER] Initialized Medium-Close Collision & Motion Analyzer")
 
-        modelstr=str(modelpath)
-        if os.path.exists(modelstr):
-            self.model=PoseGRU().to(self.device)
-            self.model.load_state_dict(torch.load(modelstr, map_location=self.device))
-            self.model.eval()
-            print(f"[CIPHER] Loaded PoseGRU temporal classifier from {modelstr}")
-        else:
-            print(f"[CIPHER] Warning: {modelstr} not found. Run trainposegru.py first.")
+    def _boxoverlapratio(self, boxa, boxb):
+        wa=boxa[2]-boxa[0]
+        ha=boxa[3]-boxa[1]
+        wb=boxb[2]-boxb[0]
+        hb=boxb[3]-boxb[1]
 
-    def _normalizeframe(self, personkpts):
-        kpts=personkpts.cpu().numpy()  # (17, 3)
-        ls,rs=kpts[5],kpts[6]
-        if ls[2]<0.35 or rs[2]<0.35:
-            return None
+        # Tight padding suited for medium-close subjects
+        ax1,ay1=boxa[0]-0.05*wa,boxa[1]-0.04*ha
+        ax2,ay2=boxa[2]+0.05*wa,boxa[3]+0.04*ha
+        bx1,by1=boxb[0]-0.05*wb,boxb[1]-0.04*hb
+        bx2,by2=boxb[2]+0.05*wb,boxb[3]+0.04*hb
 
-        cx,cy=(ls[0]+rs[0])*0.5,(ls[1]+rs[1])*0.5
-        shoulderwidth=math.hypot(ls[0]-rs[0], ls[1]-rs[1])
+        interw=min(ax2, bx2)-max(ax1, bx1)
+        interh=min(ay2, by2)-max(ay1, by1)
+        if interw<=0 or interh<=0:
+            return 0.0
 
-        lh,rh=kpts[11],kpts[12]
-        if lh[2]>=0.35 and rh[2]>=0.35:
-            hx,hy=(lh[0]+rh[0])*0.5,(lh[1]+rh[1])*0.5
-            torsolen=math.hypot(cx-hx, cy-hy)
-            scale=max(torsolen, shoulderwidth*1.5, 1.0)
-        else:
-            scale=max(shoulderwidth*1.8, 1.0)
+        interarea=interw*interh
+        minarea=max(1.0, min(wa*ha, wb*hb))
+        return interarea/minarea
 
-        pos=np.zeros((17, 2), dtype=np.float32)
-        mask=np.zeros(17, dtype=bool)
-        for i in range(17):
-            if kpts[i,2]>=0.35:
-                pos[i,0]=(kpts[i,0]-cx)/scale
-                pos[i,1]=(kpts[i,1]-cy)/scale
-                mask[i]=True
-        return pos,mask
+    def _boxshiftenergy(self, currentboxes):
+        if len(self.prevboxes)==0 or len(currentboxes)==0:
+            return 0.0
 
-    def _buildsequence(self, history):
-        posseq=np.stack([item[0] for item in history], axis=0)   # (16, 17, 2)
-        maskseq=np.stack([item[1] for item in history], axis=0)  # (16, 17)
-
-        velseq=np.zeros_like(posseq, dtype=np.float32)
-        validpair=maskseq[1:] & maskseq[:-1]
-        velseq[1:,:,0]=np.where(validpair, posseq[1:,:,0]-posseq[:-1,:,0], 0.0)
-        velseq[1:,:,1]=np.where(validpair, posseq[1:,:,1]-posseq[:-1,:,1], 0.0)
-
-        # Peak wrist speed across the 16-frame window (joints 9=LWrist, 10=RWrist)
-        wristvel=velseq[:,[9,10],:]
-        peakwristspeed=float(np.linalg.norm(wristvel, axis=2).max())
-
-        combined=np.concatenate([posseq.reshape(seqlength, 34), velseq.reshape(seqlength, 34)], axis=1)
-        return combined,peakwristspeed
-
-    def update(self, personboxes, keypointsdata):
-        if self.model is None:
-            return False,[]
-
-        currenttracks=[]
-        alerts=[]
-        batchwindows=[]
-        batchindices=[]
-
-        for idx,personkpts in enumerate(keypointsdata):
-            box=personboxes[idx]
-            px1,py1,px2,py2=box
-            pheight=max(1, py2-py1)
-            cx,cy=(px1+px2)//2,(py1+py2)//2
-
+        shifts=[]
+        for bx1,by1,bx2,by2 in currentboxes:
+            cx,cy=(bx1+bx2)*0.5,(by1+by2)*0.5
+            h=max(1.0, float(by2-by1))
+            bestdist=h*0.5
             matched=None
-            bestdist=pheight*0.5
-            for prev in self.prevtracks:
-                d=math.hypot(cx-prev["center"][0], cy-prev["center"][1])
+            for px1,py1,px2,py2 in self.prevboxes:
+                pcx,pcy=(px1+px2)*0.5,(py1+py2)*0.5
+                d=math.hypot(cx-pcx, cy-pcy)
                 if d<bestdist:
                     bestdist=d
-                    matched=prev
+                    matched=(px1,py1,px2,py2)
+            if matched is not None:
+                dw=abs((bx2-bx1)-(matched[2]-matched[0]))
+                dh=abs((by2-by1)-(matched[3]-matched[1]))
+                shifts.append(((bestdist+0.5*(dw+dh))/h)*100.0)
+        return max(shifts) if shifts else 0.0
 
-            history=matched["history"] if matched else deque(maxlen=seqlength)
-            streak=matched["streak"] if matched else 0
+    def update(self, personboxes, keypointsdata, frame=None):
+        validboxes=[]
+        for box in personboxes:
+            px1,py1,px2,py2=box
+            if (py2-py1)>=self.minpersonheight:
+                validboxes.append((int(px1),int(py1),int(px2),int(py2)))
 
-            normdata=self._normalizeframe(personkpts)
-            if normdata is not None:
-                history.append(normdata)
-            else:
-                history.clear()
-                streak=0
+        gray=None
+        if frame is not None:
+            gray=cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            gray=cv2.GaussianBlur(gray, (5,5), 0)
 
-            track={
-                "center": (cx,cy),
-                "box": box,
-                "history": history,
-                "streak": streak
-            }
-            currenttracks.append(track)
+        activeclashes=[]
+        numpeople=len(validboxes)
 
-            if len(history)==seqlength:
-                seqtensor,peakwristspeed=self._buildsequence(history)
-                if peakwristspeed>=self.minwristmotion:
-                    batchwindows.append(seqtensor)
-                    batchindices.append(idx)
+        for i in range(numpeople):
+            for j in range(i+1, numpeople):
+                overlap=self._boxoverlapratio(validboxes[i], validboxes[j])
+                if overlap<0.22:
+                    continue
+
+                ux1=min(validboxes[i][0], validboxes[j][0])
+                uy1=min(validboxes[i][1], validboxes[j][1])
+                ux2=max(validboxes[i][2], validboxes[j][2])
+                uy2=max(validboxes[i][3], validboxes[j][3])
+
+                if gray is not None and self.prevgray is not None and gray.shape==self.prevgray.shape:
+                    roicurr=gray[max(0,uy1):uy2, max(0,ux1):ux2]
+                    roiprev=self.prevgray[max(0,uy1):uy2, max(0,ux1):ux2]
+                    if roicurr.size>0:
+                        diff=cv2.absdiff(roicurr, roiprev)
+                        # Filter out minor camera grain and slow talking/swaying motion
+                        diff[diff<22]=0
+                        motionenergy=float(np.mean(diff))
+                    else:
+                        motionenergy=0.0
                 else:
-                    track["streak"]=0
+                    motionenergy=self._boxshiftenergy([validboxes[i], validboxes[j]])
 
-        if len(batchwindows)>0:
-            tensorx=torch.from_numpy(np.stack(batchwindows)).to(self.device)
-            with torch.no_grad():
-                probs=torch.softmax(self.model(tensorx), dim=1)[:,1].cpu().numpy()
+                if motionenergy>=self.minmotionenergy:
+                    conf=min(0.99, 0.72+(motionenergy-self.minmotionenergy)/45.0)
+                    activeclashes.append((ux1,uy1,ux2,uy2,"AGGRESSIVE_MOTION",conf))
 
-            for bidx,prob in enumerate(probs):
-                tidx=batchindices[bidx]
-                track=currenttracks[tidx]
-                track["streak"]=(track["streak"]+1) if prob>=self.probthresh else 0
+        if len(activeclashes)>0:
+            self.clashstreak+=1
+        else:
+            self.clashstreak=0
 
-                if track["streak"]>=self.requiredstreak:
-                    bx1,by1,bx2,by2=track["box"]
-                    alerts.append((bx1,by1,bx2,by2,"AGGRESSIVE_MOTION",float(prob)))
+        self.prevgray=gray
+        self.prevboxes=validboxes
 
-        self.prevtracks=currenttracks
-        return len(alerts)>0,alerts
+        if self.clashstreak>=self.requiredstreak:
+            return True,activeclashes
+        return False,[]
