@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project CIPHER — Admin Wallet & Gas View</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0b0f19;
+      color: #e5e7eb;
+      padding: 2rem 1rem;
+    }
+    .container { max-width: 1060px; margin: 0 auto; }
+    .header { margin-bottom: 1.5rem; }
+    h1 { margin: 0; font-size: 1.55rem; color: #f9fafb; }
+    .subtitle { color: #9ca3af; font-size: 0.9rem; margin-top: 0.25rem; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.9rem; margin-bottom: 1.25rem; }
+    @media (max-width: 820px) {
+      .grid-4 { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 1.15rem;
+      margin-bottom: 1.25rem;
+    }
+    .card-header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 0.75rem;
+    }
+    .card h3 { margin: 0; font-size: 1.05rem; color: #60a5fa; }
+    .card-body-title { margin: 0 0 0.75rem; font-size: 1.05rem; color: #60a5fa; }
+    .stat-label { font-size: 0.78rem; color: #9ca3af; text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-value { font-size: 1.05rem; font-weight: 700; color: #f9fafb; margin-top: 0.35rem; word-break: break-all; }
+    .pill-ok { color: #34d399; }
+    .pill-bad { color: #f87171; }
+    input[type="text"] {
+      padding: 0.58rem 0.75rem;
+      border-radius: 6px;
+      border: 1px solid #374151;
+      background: #0b0f19;
+      color: #f3f4f6;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.84rem;
+    }
+    .search-row {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 0.85rem;
+    }
+    .search-row input[type="text"] {
+      flex: 1;
+      min-width: 220px;
+    }
+    button.action-btn {
+      padding: 0.6rem 1rem;
+      border: none;
+      border-radius: 6px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.action-btn:hover { background: #1d4ed8; }
+    button.btn-clear {
+      padding: 0.6rem 0.85rem;
+      border: 1px solid #374151;
+      border-radius: 6px;
+      background: #1f2937;
+      color: #e5e7eb;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.btn-clear:hover { background: #374151; }
+    button.btn-disconnect {
+      padding: 0.5rem 0.9rem;
+      border: 1px solid #991b1b;
+      border-radius: 6px;
+      background: #450a0a;
+      color: #fecaca;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.btn-disconnect:hover { background: #7f1d1d; }
+    button.btn-connect {
+      padding: 0.5rem 0.9rem;
+      border: 1px solid #065f46;
+      border-radius: 6px;
+      background: #064e3b;
+      color: #a7f3d0;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.btn-connect:hover { background: #047857; }
+    .warn {
+      background: #422006;
+      border: 1px solid #92400e;
+      color: #fde68a;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      font-size: 0.85rem;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th, td {
+      padding: 0.55rem 0.45rem;
+      border-bottom: 1px solid #1f2937;
+      font-size: 0.84rem;
+      text-align: left;
+      word-break: break-all;
+    }
+    th { color: #9ca3af; font-weight: 600; }
+    td.key { width: 175px; color: #9ca3af; font-weight: 600; }
+    a { color: #38bdf8; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Project CIPHER — Admin Wallet & Gas Monitor</h1>
+      <div class="subtitle">Polygon Amoy (Chain ID 80002) Wallet Status, Balance & Gas Fees</div>
+    </div>
+
+    {% if admin.api_error %}
+      <div class="warn"><strong>Amoy API Notice:</strong> {{ admin.api_error }}</div>
+    {% endif %}
+
+    <div class="grid-4">
+      <div class="card">
+        <div class="stat-label">Wallet Connection</div>
+        <div class="stat-value {% if admin.connected %}pill-ok{% else %}pill-bad{% endif %}">
+          {{ "Connected" if admin.connected else "Disconnected" }}
+        </div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Current Balance</div>
+        <div class="stat-value">{{ admin.balance }}</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Transactions Found</div>
+        <div class="stat-value">{{ admin.tx_count }}</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Total Gas Fees (Shown)</div>
+        <div class="stat-value">{{ admin.total_gas_fee_pol }} POL</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header-row">
+        <h3>Wallet & Contract Details</h3>
+        <form method="POST" style="margin: 0;">
+          <input type="hidden" name="action" value="toggle_wallet" />
+          <input type="hidden" name="admin_search" value="{{ admin_search }}" />
+          {% if admin.connected %}
+            <input type="hidden" name="target_state" value="disconnect" />
+            <button type="submit" class="btn-disconnect">Disconnect Wallet</button>
+          {% else %}
+            <input type="hidden" name="target_state" value="connect" />
+            <button type="submit" class="btn-connect">Connect Wallet</button>
+          {% endif %}
+        </form>
+      </div>
+      <table>
+        <tr><td class="key">Wallet ID (Address)</td><td>{{ admin.wallet_id }}</td></tr>
+        <tr><td class="key">Contract Address</td><td>{{ admin.contract_address }}</td></tr>
+        <tr><td class="key">RPC Endpoint</td><td>{{ admin.rpc_url }}</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3 class="card-body-title">Previous Transactions & Gas Fees (Polygon Amoy)</h3>
+
+      <form method="POST" class="search-row">
+        <input type="hidden" name="action" value="search" />
+        <input
+          type="text"
+          name="admin_search"
+          value="{{ admin_search }}"
+          placeholder="Search by Tx hash, block number, status, or contract address..."
+        />
+        <button type="submit" class="action-btn">Search</button>
+        {% if admin_search %}
+          <a href="{{ url_for('admin_view') }}"><button type="button" class="btn-clear">Clear</button></a>
+        {% endif %}
+      </form>
+
+      {% if filtered_txs %}
+        <table>
+          <thead>
+            <tr>
+              <th>Tx Hash</th>
+              <th>Block</th>
+              <th>Status</th>
+              <th>Gas Used</th>
+              <th>Gas Price (Gwei)</th>
+              <th>Gas Fee (POL)</th>
+              <th>Explorer</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for tx in filtered_txs %}
+              <tr>
+                <td>{{ tx.hash }}</td>
+                <td>{{ tx.block_number }}</td>
+                <td>{{ tx.status }}</td>
+                <td>{{ tx.gas_used }}</td>
+                <td>{{ tx.gas_price_gwei }}</td>
+                <td>{{ tx.gas_fee_pol }}</td>
+                <td><a href="{{ tx.explorer_url }}" target="_blank">View</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p class="subtitle">
+          {% if admin_search %}
+            No transactions matched "{{ admin_search }}".
+          {% else %}
+            No previous transactions shown for this wallet.
+          {% endif %}
+        </p>
+      {% endif %}
+    </div>
+  </div>
+</body>
+</html>

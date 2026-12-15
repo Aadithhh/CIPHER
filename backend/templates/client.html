@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project CIPHER — Client Evidence View</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0b0f19;
+      color: #e5e7eb;
+      padding: 2rem 1rem;
+    }
+    .container { max-width: 1060px; margin: 0 auto; }
+    .header { margin-bottom: 1.5rem; }
+    h1 { margin: 0; font-size: 1.55rem; color: #f9fafb; }
+    .subtitle { color: #9ca3af; font-size: 0.9rem; margin-top: 0.25rem; }
+    .card {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 1.15rem;
+      margin-bottom: 1.25rem;
+    }
+    .card h2, .card h3 { margin: 0 0 0.75rem; font-size: 1.05rem; color: #60a5fa; }
+    label { display: block; font-size: 0.84rem; color: #9ca3af; margin-bottom: 0.3rem; }
+    input[type="text"] {
+      width: 100%;
+      padding: 0.58rem 0.75rem;
+      border-radius: 6px;
+      border: 1px solid #374151;
+      background: #0b0f19;
+      color: #f3f4f6;
+      margin-bottom: 0.8rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.84rem;
+    }
+    button.action-btn {
+      padding: 0.6rem 1rem;
+      border: none;
+      border-radius: 6px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.action-btn:hover { background: #1d4ed8; }
+    .alert {
+      background: #450a0a;
+      border: 1px solid #991b1b;
+      color: #fecaca;
+      padding: 0.85rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th, td {
+      padding: 0.55rem 0.45rem;
+      border-bottom: 1px solid #1f2937;
+      font-size: 0.84rem;
+      text-align: left;
+      word-break: break-all;
+    }
+    th { color: #9ca3af; font-weight: 600; }
+    td.key { width: 175px; color: #9ca3af; font-weight: 600; }
+    a { color: #38bdf8; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Project CIPHER — Client Evidence Ledger</h1>
+      <div class="subtitle">Polygon Amoy (Chain ID 80002) Evidence Transactions</div>
+    </div>
+
+    {% if error %}
+      <div class="alert"><strong>Error:</strong> {{ error }}</div>
+    {% endif %}
+
+    {% if result %}
+      <div class="card">
+        <h2>Latest Result — {{ result.mode }}</h2>
+        <table>
+          <tr><td class="key">Evidence Record</td><td>{{ result.file_name }}</td></tr>
+          <tr><td class="key">Transaction Hash</td><td>{{ result.blockchain.tx_hash or "—" }}</td></tr>
+          <tr><td class="key">Chain Status</td><td>{{ result.blockchain.status or "—" }}</td></tr>
+          <tr><td class="key">Block Number</td><td>{{ result.blockchain.block_number or "—" }}</td></tr>
+          <tr><td class="key">Gas Used</td><td>{{ result.blockchain.gas_used or "—" }}</td></tr>
+          <tr>
+            <td class="key">PolygonScan</td>
+            <td>
+              {% if result.blockchain.explorer_url %}
+                <a href="{{ result.blockchain.explorer_url }}" target="_blank">Open on Amoy PolygonScan</a>
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+        </table>
+      </div>
+    {% endif %}
+
+    <div class="card">
+      <h3>Stored Evidence Transactions</h3>
+      {% if evidence_records %}
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Tx Hash</th>
+              <th>Timestamp / Block</th>
+              <th>Explorer</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rec in evidence_records %}
+              <tr>
+                <td>{{ rec.name }}</td>
+                <td>{{ rec.tx_hash or "Not matched" }}</td>
+                <td>{{ rec.date_pinned }}</td>
+                <td>
+                  {% if rec.explorer_url %}
+                    <a href="{{ rec.explorer_url }}" target="_blank">View Tx</a>
+                  {% else %}—{% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p class="subtitle">No anchored evidence transactions available yet.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h3>Lookup Receipt by Tx Hash</h3>
+      <form method="POST">
+        <label for="tx_hash">Polygon Amoy Tx Hash</label>
+        <input type="text" id="tx_hash" name="tx_hash" placeholder="0x..." required />
+        <button type="submit" class="action-btn">Fetch Receipt</button>
+      </form>
+    </div>
+  </div>
+</body>
+</html>
