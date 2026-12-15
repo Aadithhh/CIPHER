@@ -3,7 +3,9 @@ import asyncio
 import threading
 import time
 import queue
-import os
+from pathlib import Path
+import subprocess
+import sys
 import gc
 import torch
 from fastapi.responses import FileResponse
@@ -53,11 +55,13 @@ device=0 if torch.cuda.is_available() else "cpu"
 '''modelpath=hf_hub_download(repo_id="Subh775/Threat-Detection-YOLOv8n", filename="weights/best.pt")
 model=YOLO(modelpath)    #initializing model'''
 
-posemodel=YOLO("yolov8n-pose.pt")
+posemodel=YOLO("models/yolov8n-pose.pt")
 
 threatmodelpath=hf_hub_download(repo_id="Subh775/Threat-Detection-YOLOv8n", filename="weights/best.pt")
-threatmodel=YOLO(threatmodelpath)
-#threatmodel=YOLO("yolov8s.pt")
+#threatmodelpath=hf_hub_download("Subh775/Firearm_Detection_Yolov8n", "weights/best.pt")
+#threatmodelpath = "models/ahsan_weapon_best.pt"
+#threatmodel=YOLO(threatmodelpath)
+threatmodel=YOLO("models/yolov8s.pt")
 
 print(f"[CIPHER] Both models loaded on {'GPU (0)' if device==0 else 'CPU'}")
 
@@ -143,6 +147,8 @@ def inferenceworkerthread():
     occlusiondetector=AdaptiveOcclusionDetector()
     incidentrecorder=IncidentRecorder(dispatchalert)
     poseanalyzer=PoseThreatAnalyzer()
+    weaponstreak=0
+    requiredweaponframes=3
     occlusioncounter=0
     occlusiontriggerframes=20
     
@@ -165,6 +171,7 @@ def inferenceworkerthread():
         labelledframe=frame.copy()
         frameheight,framewidth,_=frame.shape
         hasthreat=False
+        framehasweapon=False
         alerttype=""
         alertdescription=""
         topconfidence=0.0
@@ -213,7 +220,7 @@ def inferenceworkerthread():
                     cv2.rectangle(labelledframe, (cropx1,cropy1), (cropx2,cropy2), (255,180,0), 2)
 
                     #run the threat analysis model on the cropped part
-                    threatresults=threatmodel(handcrop, classes=None, conf=config.confidence, device=device, imgsz=320, verbose=False)      #classes=[0] targets persons only, verbose=False suppresses thinking logs
+                    threatresults=threatmodel(handcrop, classes=config.targetclass, conf=config.confidence, device=device, imgsz=320, verbose=False)      #classes=[0] targets persons only, verbose=False suppresses thinking logs
                     threatboxes=threatresults[0].boxes
 
                     for tbox in threatboxes:
@@ -224,7 +231,7 @@ def inferenceworkerthread():
                         if croparea>0 and (boxarea/croparea)>0.65:
                             continue
 
-                        hasthreat=True
+                        framehasweapon=True
                         classid=int(tbox.cls[0])
                         confidence=float(tbox.conf[0])
                         classname=threatmodel.names[classid]
@@ -243,7 +250,11 @@ def inferenceworkerthread():
                         cv2.rectangle(labelledframe, (fullx1,fully1), (fullx2,fully2), (0,0,255), 2)
                         cv2.putText(labelledframe, f"{classname} {confidence:.2f}",
                                     (fullx1, max(20, fully1-8)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,0,255), 2)
-                                    
+                        
+            weaponstreak=(weaponstreak+1) if framehasweapon else 0
+            if weaponstreak>=requiredweaponframes:
+                hasthreat=True
+                print(f"[CIPHER ALERT] Confirmed weapon in hand ROI ({weaponstreak} frames)")
 
             hasposealert,posealerts=poseanalyzer.update(personboxes, poseresults[0].keypoints.data)
             if hasposealert:
@@ -254,11 +265,11 @@ def inferenceworkerthread():
                         topconfidence=prob
                         alerttype="AGGRESSIVE_MOTION"
                         alertdescription=f"Aggressive motion detected ({int(prob*100)}%)"
-
                     cv2.rectangle(labelledframe, (ax1,ay1), (ax2,ay2), (0,140,255), 2)
                     cv2.putText(labelledframe, f"{reason} {prob:.2f}",
-                                (ax1, max(20, ay1-10)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,140,255), 2)
+                                (ax1, max(20, ay1-10)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,140,255), 2)                        
         else:
+            weaponstreak=0
             poseanalyzer.prevtracks=[]
                 
         incidentrecorder.update(labelledframe, hasthreat, alerttype, alertdescription, topconfidence)
@@ -333,7 +344,7 @@ async def alertswebsocket(websocket: WebSocket):
 @app.get("/")
 async def get_test_page():
     """Serves a basic HTML page to test the WebSocket stream."""
-    return FileResponse("stream.html")
+    return FileResponse("templates/stream.html")
 
 #for laptop only
 if __name__ == "__main__":
