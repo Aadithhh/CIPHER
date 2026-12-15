@@ -11,7 +11,7 @@ nvrsegmentduration=120
 
 # YOLO Detection
 yolomodel="yolov8s.pt"
-targetclass=[43,76,67]
+targetclass=[43,76]
 confidence=0.70
 requiredhits=2
 
