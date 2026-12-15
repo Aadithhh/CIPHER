@@ -103,7 +103,7 @@ class IncidentRecorder:
         self.videowriter=None
         self.activeincidentpath=None
 
-    def update(self, labelledframe, hasthreat: bool):
+    def update(self, labelledframe, hasthreat: bool, alerttype: str="THREAT_DETECTED", description: str="Security alert triggered", confidence: float=0.0):
         self.framebuffer.append(labelledframe)           #continuosly push the frame into the frame buffer inorder to roll pre-event clips
         
         if hasthreat:
@@ -121,7 +121,8 @@ class IncidentRecorder:
             self.posteventcounter=0
 
             timestamp=datetime.datetime.now().strftime("%Y%m%d_%H%M%S")         #set timestamp in the video recording
-            self.activeincidentpath=os.path.join(config.incidentsdir, f"incident_{timestamp}.mp4")
+            filename=f"incident_{timestamp}.mp4"
+            self.activeincidentpath=os.path.join(config.incidentsdir, filename)
 
             fourcc=cv2.VideoWriter_fourcc(*'mp4v')          #fourcc is an indentifier which tells the system which compression algorithm to apply
             height,width,_=labelledframe.shape              #set video height and width same as labelled video height and width
@@ -134,7 +135,11 @@ class IncidentRecorder:
 
             self.onalert({
                 "event": "INCIDENT_TRIGGERED",
-                "type": "yolomodel alert",
+                "type": alerttype,
+                "description": description,
+                "confidence": round(confidence, 2),
+                "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "filename": filename
             })
 
         #for post event clip saving

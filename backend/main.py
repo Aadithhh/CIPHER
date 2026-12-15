@@ -144,6 +144,7 @@ def inferenceworkerthread():
     incidentrecorder=IncidentRecorder(dispatchalert)
     poseanalyzer=PoseThreatAnalyzer()
     occlusioncounter=0
+    occlusiontriggerframes=20
     
     while True:
         try:
@@ -164,6 +165,15 @@ def inferenceworkerthread():
         labelledframe=frame.copy()
         frameheight,framewidth,_=frame.shape
         hasthreat=False
+        alerttype=""
+        alertdescription=""
+        topconfidence=0.0
+
+        if occlusioncounter>=occlusiontriggerframes:
+            hasthreat=True
+            alerttype="CAMERA_TAMPER"
+            alertdescription="Camera lens obstructed or covered"
+            topconfidence=1.0
 
         poseresults=posemodel(frame, conf=0.45, device=device, imgsz=640, verbose=False)      #classes=[0] targets persons only, verbose=False suppresses thinking logs
 
@@ -219,6 +229,11 @@ def inferenceworkerthread():
                         confidence=float(tbox.conf[0])
                         classname=threatmodel.names[classid]
 
+                        if confidence>=topconfidence:
+                            topconfidence=confidence
+                            alerttype="WEAPON_DETECTED"
+                            alertdescription=f"{classname.capitalize()} detected ({int(confidence*100)}%)"
+
                         fullx1=tx1+cropx1
                         fully1=ty1+cropy1
                         fullx2=tx2+cropx1
@@ -235,13 +250,18 @@ def inferenceworkerthread():
                 hasthreat=True
                 for ax1,ay1,ax2,ay2,reason,prob in posealerts:
                     print(f"[CIPHER POSE ALERT] {reason} | prob: {prob:.2f}")
+                    if prob>=topconfidence and alerttype!="WEAPON_DETECTED":
+                        topconfidence=prob
+                        alerttype="AGGRESSIVE_MOTION"
+                        alertdescription=f"Aggressive motion detected ({int(prob*100)}%)"
+
                     cv2.rectangle(labelledframe, (ax1,ay1), (ax2,ay2), (0,140,255), 2)
                     cv2.putText(labelledframe, f"{reason} {prob:.2f}",
                                 (ax1, max(20, ay1-10)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,140,255), 2)
         else:
             poseanalyzer.prevtracks=[]
                 
-        incidentrecorder.update(labelledframe, hasthreat)
+        incidentrecorder.update(labelledframe, hasthreat, alerttype, alertdescription, topconfidence)
 
         #Compress and push to WebSocket stream
         _,buffer=cv2.imencode('.jpg', labelledframe)

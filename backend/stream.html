@@ -184,13 +184,19 @@
             showToast(data);
         };
 
-        function showToast(alert) {
+                function showToast(alert) {
             const toast = document.createElement("div");
             toast.className = "toast";
 
-            const heading = alert.event || "SECURITY ALERT";
-            const message = alert.type || "Threat Triggered";
-            const timestamp = alert.timestamp || new Date().toLocaleTimeString();
+            if (alert.type === "CAMERA_TAMPER") {
+                toast.style.borderLeftColor = "#ffaa00";
+            } else if (alert.type === "AGGRESSIVE_MOTION") {
+                toast.style.borderLeftColor = "#ff8c00";
+            }
+
+            const heading = alert.type ? alert.type.replace("_", " ") : (alert.event || "SECURITY ALERT");
+            const message = alert.description || "Security threat detected";
+            const meta = alert.filename ? `${alert.timestamp} | ${alert.filename}` : (alert.timestamp || new Date().toLocaleTimeString());
 
             toast.innerHTML = `
                 <div class="toast-title">
@@ -198,7 +204,7 @@
                     <span>!</span>
                 </div>
                 <div class="toast-body">${message}</div>
-                <div class="toast-meta">${timestamp}</div>
+                <div class="toast-meta">${meta}</div>
             `;
 
             toastContainer.appendChild(toast);

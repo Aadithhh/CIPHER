@@ -9,6 +9,7 @@ __pycache__
 yolov8s.pt
 yolov8n.pt
 yolov8n-pose.pt
+models/
 
 *.mp4
 .mp4
