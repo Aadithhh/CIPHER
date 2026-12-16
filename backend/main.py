@@ -57,11 +57,11 @@ model=YOLO(modelpath)    #initializing model'''
 
 posemodel=YOLO("models/yolov8n-pose.pt")
 
-threatmodelpath=hf_hub_download(repo_id="Subh775/Threat-Detection-YOLOv8n", filename="weights/best.pt")
+#threatmodelpath=hf_hub_download(repo_id="Subh775/Threat-Detection-YOLOv8n", filename="weights/best.pt")
 #threatmodelpath=hf_hub_download("Subh775/Firearm_Detection_Yolov8n", "weights/best.pt")
-#threatmodelpath = "models/ahsan_weapon_best.pt"
-#threatmodel=YOLO(threatmodelpath)
-threatmodel=YOLO("models/yolov8s.pt")
+threatmodelpath = "models/ahsan_weapon_best.pt"
+threatmodel=YOLO(threatmodelpath)
+#threatmodel=YOLO("models/yolov8s.pt")
 
 print(f"[CIPHER] Both models loaded on {'GPU (0)' if device==0 else 'CPU'}")
 
@@ -220,7 +220,7 @@ def inferenceworkerthread():
                     cv2.rectangle(labelledframe, (cropx1,cropy1), (cropx2,cropy2), (255,180,0), 2)
 
                     #run the threat analysis model on the cropped part
-                    threatresults=threatmodel(handcrop, classes=config.targetclass, conf=config.confidence, device=device, imgsz=320, verbose=False)      #classes=[0] targets persons only, verbose=False suppresses thinking logs
+                    threatresults=threatmodel(handcrop, classes=None, conf=config.confidence, device=device, imgsz=320, verbose=False)      #classes=[0] targets persons only, verbose=False suppresses thinking logs
                     threatboxes=threatresults[0].boxes
 
                     for tbox in threatboxes:
